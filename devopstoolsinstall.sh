@@ -17,9 +17,9 @@ SONAR_LINK="/opt/sonarqube"
 JENKINS_RPM="jenkins-2.479.3-1.1.noarch.rpm"
 JENKINS_URL="https://archives.jenkins.io/redhat-stable/${JENKINS_RPM}"
 
-TOMCAT_VERSION="10.1.31"
+TOMCAT_VERSION="9.0.102"
 TOMCAT_FILE="apache-tomcat-${TOMCAT_VERSION}.tar.gz"
-TOMCAT_URL="https://dlcdn.apache.org/tomcat/tomcat-10/v${TOMCAT_VERSION}/bin/${TOMCAT_FILE}"
+TOMCAT_URL="https://archive.apache.org/dist/tomcat/tomcat-9/v${TOMCAT_VERSION}/bin/${TOMCAT_FILE}"
 TOMCAT_HOME="/opt/tomcat"
 
 JAVA_STATUS="Skipped"
@@ -59,6 +59,7 @@ fi
 # ------------------------------------------------
 
 ask_yes_no() {
+
     read -p "$1 yes/no: " choice
 
     case "$choice" in
@@ -76,6 +77,7 @@ ask_yes_no() {
 }
 
 ask_install() {
+
     if [ "$INSTALL_ALL" == "yes" ]; then
         return 0
     fi
@@ -89,11 +91,15 @@ ask_install() {
 # ------------------------------------------------
 
 if ask_yes_no "Do you want to install all tools?"; then
+
     INSTALL_ALL="yes"
     echo "You selected install all tools."
+
 else
+
     INSTALL_ALL="no"
     echo "You selected custom installation."
+
 fi
 
 echo "-------------------------------------------"
@@ -125,12 +131,13 @@ echo "-------------------------------------------"
 # ------------------------------------------------
 
 echo "Increasing /tmp size..."
+
 mount -o remount,size=2G /tmp 2>/dev/null
 
 echo "-------------------------------------------"
 
 # ------------------------------------------------
-# Java 17 Installation
+# Java Installation
 # ------------------------------------------------
 
 if ask_install "Java 17"; then
@@ -259,7 +266,7 @@ if ask_install "Jenkins"; then
 
     cd /opt || exit
 
-    wget ${JENKINS_URL}
+    wget --no-check-certificate ${JENKINS_URL}
 
     if [ -f "/opt/${JENKINS_RPM}" ]; then
 
@@ -395,16 +402,18 @@ if ask_install "SonarQube"; then
 
     cd /opt || exit
 
-    wget https://binaries.sonarsource.com/Distribution/sonarqube/${SONAR_ZIP}
+    wget --no-check-certificate https://binaries.sonarsource.com/Distribution/sonarqube/${SONAR_ZIP}
 
-    unzip -q ${SONAR_ZIP}
+    if [ -f "/opt/${SONAR_ZIP}" ]; then
 
-    ln -s ${SONAR_DIR} ${SONAR_LINK}
+        unzip -q ${SONAR_ZIP}
 
-    chown -R sonar:sonar ${SONAR_DIR}
-    chown -h sonar:sonar ${SONAR_LINK}
+        ln -s ${SONAR_DIR} ${SONAR_LINK}
 
-    cat > /etc/systemd/system/sonarqube.service <<EOF
+        chown -R sonar:sonar ${SONAR_DIR}
+        chown -h sonar:sonar ${SONAR_LINK}
+
+        cat > /etc/systemd/system/sonarqube.service <<EOF
 [Unit]
 Description=SonarQube service
 After=network.target
@@ -421,25 +430,34 @@ Restart=on-failure
 WantedBy=multi-user.target
 EOF
 
-    systemctl daemon-reload
-    systemctl enable sonarqube
-    systemctl start sonarqube
+        systemctl daemon-reload
 
-    sleep 30
+        systemctl enable sonarqube
+        systemctl start sonarqube
 
-    if systemctl is-active --quiet sonarqube; then
+        sleep 30
 
-        SONAR_INSTALL_STATUS="SonarQube installed successfully - Version: ${SONAR_VERSION}"
-        SONAR_START_STATUS="SonarQube started successfully"
+        if systemctl is-active --quiet sonarqube; then
 
-        echo "$SONAR_INSTALL_STATUS"
-        echo "$SONAR_START_STATUS"
+            SONAR_INSTALL_STATUS="SonarQube installed successfully - Version: ${SONAR_VERSION}"
+            SONAR_START_STATUS="SonarQube started successfully"
+
+            echo "$SONAR_INSTALL_STATUS"
+            echo "$SONAR_START_STATUS"
+
+        else
+
+            SONAR_START_STATUS="SonarQube failed to start"
+
+            echo "$SONAR_START_STATUS"
+
+        fi
 
     else
 
-        SONAR_START_STATUS="SonarQube failed to start"
+        SONAR_INSTALL_STATUS="SonarQube download failed"
 
-        echo "$SONAR_START_STATUS"
+        echo "$SONAR_INSTALL_STATUS"
 
     fi
 
@@ -466,7 +484,7 @@ if ask_install "Apache Tomcat"; then
 
     cd /opt || exit
 
-    wget ${TOMCAT_URL}
+    wget --no-check-certificate ${TOMCAT_URL}
 
     if [ -f "/opt/${TOMCAT_FILE}" ]; then
 
@@ -478,55 +496,50 @@ if ask_install "Apache Tomcat"; then
 
         echo "Tomcat extracted successfully"
 
-        # ----------------------------------------
-        # Update Tomcat Users
-        # ----------------------------------------
-
-        echo "Updating tomcat-users.xml..."
+        # ------------------------------------------------
+        # Update tomcat-users.xml
+        # ------------------------------------------------
 
         cat > ${TOMCAT_HOME}/conf/tomcat-users.xml <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
-<tomcat-users xmlns="http://tomcat.apache.org/xml"
-              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-              xsi:schemaLocation="http://tomcat.apache.org/xml tomcat-users.xsd"
-              version="1.0">
+
+<tomcat-users>
 
 <role rolename="manager-gui"/>
 <role rolename="manager-script"/>
 <role rolename="manager-jmx"/>
 <role rolename="manager-status"/>
 
-<user username="admin" password="admin" roles="manager-gui,manager-script,manager-jmx,manager-status"/>
+<user username="admin"
+      password="admin"
+      roles="manager-gui,manager-script,manager-jmx,manager-status"/>
 
 </tomcat-users>
 EOF
 
         echo "tomcat-users.xml updated"
 
-        # ----------------------------------------
-        # Comment line 21 in manager context.xml
-        # ----------------------------------------
-
-        echo "Updating manager context.xml..."
+        # ------------------------------------------------
+        # Comment RemoteAddrValve in context.xml
+        # ------------------------------------------------
 
         sed -i '21s/^/<!-- /' ${TOMCAT_HOME}/webapps/manager/META-INF/context.xml
+
         sed -i '22s/$/ -->/' ${TOMCAT_HOME}/webapps/manager/META-INF/context.xml
 
-        echo "manager context.xml updated"
+        echo "context.xml updated"
 
-        # ----------------------------------------
-        # Change Port 8080 to 9090
-        # ----------------------------------------
-
-        echo "Changing Tomcat port to 9090..."
+        # ------------------------------------------------
+        # Change Tomcat Port
+        # ------------------------------------------------
 
         sed -i 's/port="8080"/port="9090"/g' ${TOMCAT_HOME}/conf/server.xml
 
-        # ----------------------------------------
-        # Start Tomcat
-        # ----------------------------------------
+        echo "Tomcat port changed to 9090"
 
-        echo "Starting Tomcat..."
+        # ------------------------------------------------
+        # Start Tomcat
+        # ------------------------------------------------
 
         ${TOMCAT_HOME}/bin/startup.sh
 
@@ -535,9 +548,11 @@ EOF
         if lsof -i:9090 >/dev/null 2>&1; then
 
             TOMCAT_INSTALL_STATUS="Tomcat installed successfully - Version: ${TOMCAT_VERSION}"
+
             TOMCAT_START_STATUS="Tomcat started successfully"
 
             echo "$TOMCAT_INSTALL_STATUS"
+
             echo "$TOMCAT_START_STATUS"
 
         else
@@ -560,7 +575,7 @@ EOF
 
 else
 
-    echo "Skipping Apache Tomcat installation..."
+    echo "Skipping Tomcat installation..."
 
 fi
 
@@ -583,8 +598,11 @@ echo "$JENKINS_INSTALL_STATUS"
 echo "$JENKINS_START_STATUS"
 
 if [[ "$JENKINS_START_STATUS" == "Jenkins started successfully" ]]; then
+
     echo "Jenkins URL: http://${PUBLIC_IP}:8080"
+
     echo "Jenkins password location: /var/lib/jenkins/secrets/initialAdminPassword"
+
 fi
 
 echo ""
@@ -596,9 +614,13 @@ echo "$SONAR_INSTALL_STATUS"
 echo "$SONAR_START_STATUS"
 
 if [[ "$SONAR_START_STATUS" == "SonarQube started successfully" ]]; then
+
     echo "SonarQube URL: http://${PUBLIC_IP}:9000"
+
     echo "SonarQube username: admin"
+
     echo "SonarQube password: admin"
+
 fi
 
 echo ""
@@ -606,11 +628,17 @@ echo "$TOMCAT_INSTALL_STATUS"
 echo "$TOMCAT_START_STATUS"
 
 if [[ "$TOMCAT_START_STATUS" == "Tomcat started successfully" ]]; then
+
     echo "Tomcat URL: http://${PUBLIC_IP}:9090"
+
     echo "Tomcat Manager URL: http://${PUBLIC_IP}:9090/manager/html"
+
     echo "Tomcat Username: admin"
+
     echo "Tomcat Password: admin"
+
     echo "Tomcat Installed Path: /opt/tomcat"
+
 fi
 
 echo ""
